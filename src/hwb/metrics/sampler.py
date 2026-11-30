@@ -6,7 +6,9 @@ kernel's thermal-throttle counters, fan tachometers (hwmon) and per-fan GPU duty
 see ``fans.py``). The other NVIDIA GPU metrics come from one ``nvidia-smi -lms`` child; AMD GPUs
 are read from sysfs on the same thread (``amdgpu.py``).
 Full resolution goes to CSV files in the run directory; ``timeseries()`` returns a
-compact, downsampled copy for the report and the viewer's charts.
+compact, downsampled copy for the report and the viewer's charts. Each sample is also
+appended as it is taken to ``<name>-live.jsonl`` (``live.py``), so a long run can be
+followed and collected while it runs.
 
 Every probe tolerates missing files, so on a VM, a laptop or macOS the series are just
 empty (None), never an error. All paths go through ``root`` for tests.
@@ -18,7 +20,9 @@ import bisect
 import contextlib
 import csv
 import io
+import json
 import logging
+import os
 import re
 import threading
 import time
@@ -26,12 +30,12 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 from ..core import proc
 from ..core.errors import HwbError
 from ..core.log import fields
-from . import amdgpu
+from . import amdgpu, live
 from .fans import NvmlFans, find_hwmon_fans, read_rpm
 from .pcie import PcieWatch, gpu_addresses
 
@@ -380,6 +384,9 @@ class Sampler:
         self._gpu_fields: tuple[str, ...] = GPU_FIELDS
         self._nvml: NvmlFans | None = None
         self._amd: list[amdgpu.AmdGpu] = []
+        self._live: TextIO | None = None  # the open -live.jsonl file
+        self._live_prev: dict[str, Any] | None = None
+        self._live_logged = float("-inf")
 
     # -- phases
     def now(self) -> float:
@@ -393,6 +400,10 @@ class Sampler:
             self._phase["end"] = t
         self._phase = {"name": name, "start": t, "end": t}
         self.result.phases.append(self._phase)
+
+    @property
+    def current_phase(self) -> str | None:
+        return self._phase["name"] if self._phase else None
 
     # -- lifecycle
     def __enter__(self) -> Sampler:
@@ -442,6 +453,13 @@ class Sampler:
                 )
             except (HwbError, OSError) as exc:
                 log.warning("GPU sampling unavailable: %s", exc)
+        try:
+            self._live = (self.out_dir / f"{self.name}{live.LIVE_SUFFIX}").open(
+                "a", encoding="utf-8", buffering=1
+            )
+            self._exit.callback(self._live.close)
+        except OSError as exc:
+            log.warning("no live sample stream: %s", exc)
         self._thread = threading.Thread(target=self._loop, name="hwb-sampler", daemon=True)
         self._thread.start()
         return self
@@ -486,11 +504,48 @@ class Sampler:
         next_tick = time.monotonic()
         while not self._stop.is_set():
             try:
-                self._rows.append(self._probe(state))
+                row = self._probe(state)
+                self._rows.append(row)
+                self._stream(row)
             except Exception:  # isolation boundary: a bad sample must not kill the benchmark
                 log.debug("sample failed", exc_info=True, extra=fields(sampler=self.name))
             next_tick += self.interval
             self._stop.wait(max(0.0, next_tick - time.monotonic()))
+
+    def _nvidia_now(self) -> dict[str, dict[str, Any]]:
+        """The newest nvidia-smi row per GPU, from the tail of the file it streams into."""
+        try:
+            with self._gpu_csv.open("rb") as fh:
+                fh.seek(0, os.SEEK_END)
+                fh.seek(max(0, fh.tell() - 8192))
+                tail = fh.read().decode("utf-8", "replace")
+        except OSError:
+            return {}
+        lines = tail.splitlines()[1:]  # the first may be cut in half
+        return {
+            r["index"]: r for r in parse_gpu_csv("\n".join(lines), self._wall0, self._gpu_fields)
+        }
+
+    def _stream(self, row: dict[str, Any]) -> None:
+        """Append the sample to the live file; status line and link events when --live is on."""
+        every = live.every()
+        if self._live is None and every is None:
+            return
+        nvidia = self._nvidia_now() if self._gpu_csv.exists() else None
+        rec = live.record(row, phase=self.current_phase, wall=self._wall0 + row["t"], nvidia=nvidia)
+        if self._live is not None:
+            try:
+                self._live.write(json.dumps(rec, separators=(",", ":"), default=str) + "\n")
+            except OSError as exc:  # disk full: keep sampling into memory for the report
+                log.warning("live sample stream stopped: %s", exc)
+                self._live = None
+        if every is not None:
+            for text in live.events(self._live_prev, rec):
+                log.warning("%s", text, extra=fields(sampler=self.name, live=rec))
+            if row["t"] - self._live_logged >= every:
+                self._live_logged = row["t"]
+                log.info(live.status_line(rec), extra=fields(sampler=self.name, live=rec))
+        self._live_prev = rec
 
     def _build(self) -> None:
         ts = self.result
@@ -658,3 +713,6 @@ class Sampler:
                     ]
                 )
         ts.meta["csv"] = [path.name] + ([self._gpu_csv.name] if self._gpu_csv.exists() else [])
+        live_file = self.out_dir / f"{self.name}{live.LIVE_SUFFIX}"
+        if live_file.exists():
+            ts.meta["live"] = live_file.name

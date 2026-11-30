@@ -17,14 +17,17 @@ PATH / ``--vllm``; it never touches the core environment.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
 import resource
+import threading
 import time
 from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 from urllib.parse import urlsplit
 
 from .. import nvsmi
@@ -32,6 +35,7 @@ from ..bench import analysis
 from ..core import proc
 from ..core.context import RunContext
 from ..core.errors import HwbError, ToolMissingError
+from ..core.log import fields
 from ..core.platform import is_root
 from ..core.result import CheckResult, Status
 from ..metrics import workloads
@@ -344,6 +348,65 @@ def _summary(level: dict[str, Any]) -> str:
     return ", ".join(parts)
 
 
+REQUESTS_FILE = "serve-requests.jsonl"
+
+
+class RequestLog:
+    """Each load request appended to serve-requests.jsonl the moment it finishes (timings,
+    tokens, error), so a long serve run can be followed and collected while it runs. Never
+    the prompt or the answer."""
+
+    def __init__(self, run_dir: Path, sampler: Sampler) -> None:
+        self.sampler = sampler
+        self._lock = threading.Lock()
+        self._fh: TextIO | None
+        try:
+            self._fh = (run_dir / REQUESTS_FILE).open("a", encoding="utf-8", buffering=1)
+        except OSError as exc:
+            log.warning("no live request log: %s", exc)
+            self._fh = None
+
+    def __call__(self, i: int, r: client.Reply) -> None:
+        rec = {
+            "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "phase": self.sampler.current_phase,
+            "request": i,
+            "ok": r.ok,
+            "ttft_ms": None if r.ttft_s is None else round(r.ttft_s * 1000, 1),
+            "duration_s": round(r.duration_s, 3),
+            "prompt_tokens": r.prompt_tokens,
+            "completion_tokens": r.completion_tokens,
+            "tok_per_s": round(1 / r.tpot_s, 1) if r.tpot_s else None,
+            "max_stall_ms": None if r.max_gap_s is None else round(r.max_gap_s * 1000, 1),
+            "error": r.error,
+        }
+        with self._lock:
+            if self._fh is None:
+                return
+            try:
+                self._fh.write(json.dumps(rec, separators=(",", ":")) + "\n")
+            except OSError as exc:  # disk full: the report still gets the aggregates
+                log.warning("live request log stopped: %s", exc)
+                self._fh = None
+        if not r.ok:
+            log.warning("request %s failed: %s", i, r.error)
+
+    def close(self) -> None:
+        with self._lock:
+            if self._fh is not None:
+                self._fh.close()
+                self._fh = None
+
+
+def _level_done(phase: str | None, level: dict[str, Any]) -> dict[str, Any]:
+    """Log a load level as soon as it ends (not only in the report at the very end)."""
+    text = f"load [{phase}] {_summary(level)}"
+    if level["errors"]:
+        text += f"; {level['errors']} of {level['requests']} requests failed"
+    log.info(text, extra=fields(load=level, phase=phase))
+    return level
+
+
 def _run_profiles(
     base: str,
     model: str,
@@ -352,6 +415,7 @@ def _run_profiles(
     no_thinking: dict[str, Any],
     api_key: str | None,
     offset: int,
+    on_reply: RequestLog | None = None,
 ) -> list[dict[str, Any]]:
     """Each --profiles entry over the same concurrency levels, with prompts as long as it says."""
     if not opts.profiles:
@@ -377,12 +441,13 @@ def _run_profiles(
         for c in opts.concurrency:
             sampler.phase(f"{prof.name} c={c}")
             n = max(c * opts.requests_per_level, 1)
-            entry["levels"].append(
+            entry["levels"].append(_level_done(sampler.current_phase,
                 suite.run_level(
                     base, model, concurrency=c, requests=n, max_tokens=prof.output_tokens,
                     no_thinking=no_thinking, api_key=api_key, offset=offset, prompt_words=words,
+                    on_reply=on_reply,
                 )
-            )  # fmt: skip
+            ))  # fmt: skip
             offset += n
     return out
 
@@ -430,23 +495,29 @@ def _test(
     no_thinking = preset.no_thinking if preset else suite.NO_THINKING_ANY
     tools = preset.tools if preset else True
     with Sampler(ctx.run_dir, name="serve", interval=opts.interval_s, gpus=sample) as s:
-        s.phase("checks")
-        checks = suite.run_checks(
-            base, model, no_thinking=no_thinking, tools=tools, api_key=api_key
-        )
-        levels = []
-        offset = 0
-        for c in opts.concurrency:
-            s.phase(f"c={c}")
-            n = max(c * opts.requests_per_level, 1)
-            levels.append(
-                suite.run_level(
-                    base, model, concurrency=c, requests=n, max_tokens=opts.max_tokens,
-                    no_thinking=no_thinking, api_key=api_key, offset=offset,
-                )
-            )  # fmt: skip
-            offset += n
-        profiles = _run_profiles(base, model, opts, s, no_thinking, api_key, offset)
+        requests = RequestLog(ctx.run_dir, s)
+        try:
+            s.phase("checks")
+            checks = suite.run_checks(
+                base, model, no_thinking=no_thinking, tools=tools, api_key=api_key
+            )
+            levels = []
+            offset = 0
+            for c in opts.concurrency:
+                s.phase(f"c={c}")
+                n = max(c * opts.requests_per_level, 1)
+                levels.append(_level_done(s.current_phase,
+                    suite.run_level(
+                        base, model, concurrency=c, requests=n, max_tokens=opts.max_tokens,
+                        no_thinking=no_thinking, api_key=api_key, offset=offset, on_reply=requests,
+                    )
+                ))  # fmt: skip
+                offset += n
+            profiles = _run_profiles(
+                base, model, opts, s, no_thinking, api_key, offset, on_reply=requests
+            )
+        finally:
+            requests.close()
     section |= {"checks": checks, "load": levels}
     if profiles:
         section["profiles"] = profiles

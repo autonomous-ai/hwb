@@ -380,6 +380,7 @@ def _amd_card(root: Path, rp: str, usp: str, dsp: str, gpu: str, card: str) -> N
         _put(hw, f"temp{n}_input", str(milli))
     _put(hw, "power1_average", "287000000")
     _put(hw, "freq1_input", "2350000000")
+    _put(hw, "fan1_input", "3200")
     drm = root / "sys/class/drm" / card
     drm.mkdir(parents=True)
     (drm / "device").symlink_to(real)
@@ -417,3 +418,73 @@ def test_amd_gpus_are_found_behind_their_switch_and_sampled(
     header = (tmp_path / "t.csv").read_text().splitlines()[0]
     assert "gpu0_temp_junction" in header and "gpu1_power" in header
     assert not (tmp_path / "t-gpu.csv").exists()  # no nvidia-smi output to keep
+
+
+# ---------------------------------------------------------------- live stream
+
+
+def test_samples_stream_to_live_jsonl_while_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import json
+    import logging
+
+    from hwb.metrics import live
+
+    root = tmp_path / "root"
+    _put(root, "proc/stat", "cpu  100 0 100 800 0 0 0 0\n")
+    _amd_card(root, "0000:6f:01.0", "0000:70:00.0", "0000:71:00.0", "0000:72:00.0", "card1")
+    monkeypatch.setattr(sm.proc, "have", lambda name: False)
+    monkeypatch.setattr(live, "_every", 0.01)
+    caplog.set_level(logging.INFO, logger="hwb")
+    with sm.Sampler(tmp_path, name="t", interval=0.05, gpus=True, root=root) as s:
+        s.phase("load")
+        time.sleep(0.2)
+        # readable before the sampler stops: that is the point
+        lines = (tmp_path / "t-live.jsonl").read_text().splitlines()
+    assert len(lines) >= 2
+    rec = json.loads(lines[-1])
+    assert rec["phase"] == "load" and rec["ts"].endswith("+00:00")
+    g = rec["gpus"]["0"]
+    assert g["temp_junction"] == 74.0 and g["power"] == 287.0 and g["pcie_gen"] == 5
+    assert s.result.meta["live"] == "t-live.jsonl"
+    status = [r.getMessage() for r in caplog.records if r.getMessage().startswith("live ")]
+    assert status and "GPU0 61/74/80°C 287W 97% 2350MHz fan 3200rpm Gen5x16" in status[0]
+
+
+def test_live_events_only_for_worse_links_on_busy_gpus() -> None:
+    from hwb.metrics import live
+
+    def rec(util: float, gen: int, width: int, errors: int) -> dict[str, object]:
+        return {
+            "gpus": {
+                "0": {"util": util, "pcie_gen": gen, "pcie_width": width, "pcie_errors": errors}
+            }
+        }
+
+    assert live.events(None, rec(100, 5, 16, 0)) == []
+    assert live.events(rec(100, 5, 16, 0), rec(100, 5, 16, 0)) == []
+    assert live.events(rec(100, 5, 16, 0), rec(5, 1, 16, 0)) == []  # idle: gen drop is normal
+    assert live.events(rec(100, 5, 16, 0), rec(100, 4, 8, 2)) == [
+        "GPU0 PCIe link generation dropped 5 -> 4 while busy",
+        "GPU0 PCIe link width dropped 16 -> 8 while busy",
+        "GPU0 PCIe correctable errors 0 -> 2",
+    ]
+
+
+def test_live_record_merges_nvidia_rows_and_status_line() -> None:
+    from hwb.metrics import live
+
+    row = {
+        "t": 3723.4, "cpu_util": 45.2, "cpu_mhz": 3000.0, "cpu_power": None, "mem_used": 40.0,
+        "load1": 2.0, "throttle": 0, "temps": {"Package id 0": 64.0, "x": None},
+        "pcie": {"0": {"gen": 4, "width": 16, "errors": 0}}, "fans": {}, "gpu_fans": {},
+        "amd": {},
+    }  # fmt: skip
+    nv = {"0": {"temp": 71.0, "util": 99.0, "power": 410.5, "sm_mhz": 2700.0, "mem_mib": 9.0,
+                "reasons": 4}}  # fmt: skip
+    rec = live.record(row, phase="c=4", wall=0.0, nvidia=nv)
+    assert rec["gpus"]["0"]["throttle_reasons"] == "0x4" and rec["cpu"]["temp_max"] == 64.0
+    assert live.status_line(rec) == (
+        "live 1h02m03s [c=4] CPU 64°C 45% | GPU0 71°C 410W 99% 2700MHz Gen4x16"
+    )

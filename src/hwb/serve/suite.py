@@ -330,9 +330,11 @@ def run_level(
     api_key: str | None = None,
     offset: int = 0,
     prompt_words: int = 0,
+    on_reply: Callable[[int, Reply], None] | None = None,
 ) -> dict[str, Any]:
     """`requests` streaming requests, `concurrency` at a time; aggregate stats. With
-    ``prompt_words`` each prompt carries that much distinct text (a profile's input length)."""
+    ``prompt_words`` each prompt carries that much distinct text (a profile's input length).
+    ``on_reply(i, reply)`` sees each request as it finishes (from the worker threads)."""
 
     def one(i: int) -> Reply:
         topic = TOPICS[(offset + i) % len(TOPICS)]
@@ -344,7 +346,7 @@ def run_level(
         extra: dict[str, Any] = {"ignore_eos": True, "min_tokens": max_tokens}
         if no_thinking:
             extra["chat_template_kwargs"] = no_thinking
-        return chat(
+        reply = chat(
             base,
             model,
             [{"role": "user", "content": prompt}],
@@ -352,6 +354,9 @@ def run_level(
             api_key=api_key,
             **extra,
         )
+        if on_reply is not None:
+            on_reply(offset + i, reply)
+        return reply
 
     t0 = time.perf_counter()
     with ThreadPoolExecutor(max_workers=concurrency) as pool:

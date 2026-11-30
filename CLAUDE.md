@@ -40,6 +40,7 @@ gateway/               Cloudflare Worker (JS): R2 report store, D1 analysis tabl
                        client.py (stdlib streaming OpenAI client with timings), __init__.py (launch/endpoint, teardown)
                        weights.py (weights on disk: HF caches incl. other users', ModelScope, dirs, Ollama/LM Studio;
                        completeness; downloads only into the shared HF cache, never a private store)
+  metrics/live.py      every sample appended to <name>-live.jsonl as taken; `--live N` status lines + PCIe link events
   metrics/amdgpu.py    AMD GPUs from sysfs (amdgpu): inventory, slot link (card's PCIe switch), temps/power/busy samples
   metrics/workloads.py what already runs on the GPUs (process -> server walk; never stores command lines)
 ```

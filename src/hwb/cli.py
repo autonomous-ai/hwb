@@ -24,6 +24,7 @@ from .core.report import render_console, write_report
 from .core.report_html import INDEX_HTML, collect_runs
 from .detect.gpu import run_detect
 from .install import plan as install
+from .metrics import live
 from .metrics.collect import run_info
 from .share import client as share_client
 from .share import command as share
@@ -40,6 +41,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--version", action="version", version=f"hwb {__version__}")
     p.add_argument("-v", "--verbose", action="store_true", help="debug logging on stderr")
+    p.add_argument(
+        "--live",
+        nargs="?",
+        type=float,
+        const=live.DEFAULT_EVERY_S,
+        metavar="SECONDS",
+        help="while a run records its time series, log a status line every SECONDS (default "
+        f"{live.DEFAULT_EVERY_S:.0f}; on with -v) and PCIe link drops at once. Samples always "
+        "stream to <run>/<name>-live.jsonl as they are taken",
+    )
     p.add_argument("--out", type=Path, default=Path("hwb-runs"), help="base dir for run output")
     sub = p.add_subparsers(dest="command", metavar="COMMAND")
     p.set_defaults(command="info")
@@ -490,6 +501,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"hwb: cannot create run directory under {args.out}: {exc}", file=sys.stderr)
         return EXIT_ERROR
     setup_logging(ctx.run_dir, verbose=args.verbose)
+    live.set_every(args.live or (live.DEFAULT_EVERY_S if args.verbose else None))
     signal.signal(signal.SIGTERM, _on_sigterm)
     log.info("hwb %s: %s -> %s", __version__, args.command, ctx.run_dir)
     if not is_linux():

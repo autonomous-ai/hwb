@@ -684,3 +684,23 @@ def test_amd_container_sees_only_its_own_card(tmp_path: Path) -> None:
     devices = [argv[i + 1] for i, a in enumerate(argv) if a == "--device"]
     assert devices == ["/dev/kfd", "/dev/dri/card2", "/dev/dri/renderD129"]
     assert not any(a.startswith("HIP_VISIBLE_DEVICES") for a in argv)  # it is GPU 0 inside
+
+
+def test_request_log_streams_each_request(tmp_path: Path) -> None:
+    import json
+
+    from hwb.serve import RequestLog
+    from hwb.serve.client import Reply
+
+    class S:
+        current_phase = "chat c=4"
+
+    rl = RequestLog(tmp_path, S())  # type: ignore[arg-type]
+    rl(7, Reply(ok=True, ttft_s=0.158, duration_s=4.0, completion_tokens=257, prompt_tokens=33))
+    rl(8, Reply(ok=False, error="timeout"))
+    lines = (tmp_path / "serve-requests.jsonl").read_text().splitlines()  # before close
+    rl.close()
+    a, b = (json.loads(x) for x in lines)
+    assert a["phase"] == "chat c=4" and a["ttft_ms"] == 158.0 and a["tok_per_s"] == 66.6
+    assert b["ok"] is False and b["error"] == "timeout"
+    assert "text" not in a  # never the answer

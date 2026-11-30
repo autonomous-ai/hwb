@@ -1,7 +1,7 @@
 # Using hwb
 
 ```
-hwb [--version] [-v] [--out DIR] [command] [options]
+hwb [--version] [-v] [--live [SECONDS]] [--out DIR] [command] [options]
 ```
 
 With no command, `hwb` runs `info`: the GPU driver checks plus the hardware inventory.
@@ -12,7 +12,8 @@ The examples write the command as `hwb`. Substitute `python3 hwb.pyz` or `./hwb.
 
 | option | default | meaning |
 |---|---|---|
-| `-v`, `--verbose` | off | debug logging on stderr, including every command executed |
+| `-v`, `--verbose` | off | debug logging on stderr, including every command executed; also turns on `--live` |
+| `--live [SECONDS]` | off (30 s when given bare) | while a run records its time series (`bench`, `monitor`, `serve`), log a status line every SECONDS: CPU temperature and load, and per GPU temperatures, power, load, clock and PCIe link. A busy GPU's link dropping or its PCIe error count rising is logged at once. Each line also goes to `hwb.log.jsonl` with all its fields |
 | `--out DIR` | `./hwb-runs` | base directory for run output |
 | `--version` | | print version and exit |
 
@@ -149,6 +150,13 @@ hwb monitor [--duration SECONDS] [--interval SECONDS]
 ```
 
 Records the same time series as the benchmarks (CPU and GPU temperature, utilisation, clocks, power, GPU PCIe links) for `--duration` seconds (default 600) **without adding any load**, while the machine runs its own workload. It applies the same temperature-limit, throttling, GPU-slowdown and PCIe judgements. Ctrl-C stops early and keeps what was recorded.
+
+For long runs (a 24 h soak), follow it live and copy the data off the rig while it runs, rather than waiting for the report at the end:
+
+```bash
+hwb --live 60 monitor --duration 86400
+tail -f hwb-runs/*-monitor/monitor-live.jsonl         # one JSON line per sample, as it is taken
+```
 
 Use it for problems that only show under real jobs after a while. Example: a customer reports GPUs dropping a PCIe generation after some time (Gen5 → Gen4 on Blackwell cards, Gen4 → Gen3 on Ampere/Ada). Run `sudo hwb monitor --duration 3600` during their workload. If a busy GPU's link drops a generation while its error count rises and temperatures climb, that's a marginal PCIe channel (riser, retimer, slot, contacts) losing margin as the chassis warms. CPU throttling itself doesn't change link speed.
 
@@ -358,7 +366,9 @@ Each run writes to `<--out>/<YYYYMMDDTHHMMSSZ>-<host>-<command>/`:
 
 - `report.md`: the results table.
 - `report.json`: `{schema, tool, command, host, started_at, finished_at, exit_code, results[], sections{}}`. `sections` holds the raw data: `inventory`, `gpu_facts` and `install_plan`.
-- `hwb.log.jsonl`: one JSON object per line. Records with `"msg": "exec"` / `"exit"` form the audit trail of every external command: argv, return code, duration, and the last part of stdout/stderr.
+- `<name>-live.jsonl` (`bench-cpu`, `bench-thermal`, `monitor`, `serve`): every sample of the time series, one JSON object per line, written the moment it is taken: `{ts, t, phase, cpu{util, mhz, power, temp_max, throttle}, mem_used, load1, temps{}, fans{}, gpus{"0": {temp, temp_junction, temp_mem, util, power, sm_mhz, pcie_gen, pcie_width, pcie_errors, …}}}`. Follow it with `tail -f` or copy it off the rig during a long run; a crash keeps everything up to the last second. `<name>.csv` holds the same samples but is written when the run ends.
+- `serve-requests.jsonl`: each load request as it finishes: phase, TTFT, duration, tokens, tok/s, longest stall, error. Never the prompt or the answer.
+- `hwb.log.jsonl`: one JSON object per line, flushed per line. Records with `"msg": "exec"` / `"exit"` form the audit trail of every external command: argv, return code, duration, and the last part of stdout/stderr.
 
 Quick queries:
 

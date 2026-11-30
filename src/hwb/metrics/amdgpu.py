@@ -131,4 +131,5 @@ def sample(root: Path, g: AmdGpu) -> dict[str, Any]:
         row["power"] = power / 1e6 if power is not None else None
         sclk = _num(_read(hw / "freq1_input"))
         row["sm_mhz"] = sclk / 1e6 if sclk is not None else None
+        row["fan_rpm"] = _num(_read(hw / "fan1_input"))
     return row

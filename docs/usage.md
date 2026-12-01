@@ -362,7 +362,7 @@ Use these in scripts, for example `hwb || alert "rig01 GPU stack broken"`.
 - The current tab lives in the URL (`report.html#/<run>/<tab>`), so links and the back button work. Printing includes every section of the current tab's run.
 - Everything in that folder goes into the page. Use a separate `--out` per rig if you share the file outside your team.
 
-Each run writes to `<--out>/<YYYYMMDDTHHMMSSZ>-<host>-<command>/`:
+Each run writes to `<--out>/<YYYYMMDDTHHMMSSZ>-<host>-<command>/` (a second run started in the same second, such as one per GPU from a script, gets `<YYYYMMDDTHHMMSSZ>-2-<host>-<command>/`):
 
 - `report.md`: the results table.
 - `report.json`: `{schema, tool, command, host, started_at, finished_at, exit_code, results[], sections{}}`. `sections` holds the raw data: `inventory`, `gpu_facts` and `install_plan`.

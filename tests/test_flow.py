@@ -411,3 +411,27 @@ def test_monitor_records_without_adding_load(rig: Callable[..., Path]) -> None:
     assert "cpu_clock_sag_pct" not in mon  # clocks follow the workload, not our load
     log = (run_dir / "hwb.log.jsonl").read_text()
     assert "stress-ng" not in log and "pyload" not in log  # no load generator ran
+
+
+def test_runs_started_in_the_same_second_get_their_own_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import datetime, timezone
+
+    from hwb.core import context
+
+    fixed = datetime(2026, 12, 1, 2, 31, 15, tzinfo=timezone.utc)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):  # type: ignore[no-untyped-def,override]
+            return fixed
+
+    monkeypatch.setattr(context, "datetime", Clock)
+    monkeypatch.setattr(context.socket, "gethostname", lambda: "rig")
+    a = context.RunContext.create(tmp_path / "runs", "serve")
+    b = context.RunContext.create(tmp_path / "runs", "serve")
+    c = context.RunContext.create(tmp_path / "runs", "monitor")
+    assert a.run_dir.name == "20261201T023115Z-rig-serve"
+    assert b.run_dir.name == "20261201T023115Z-2-rig-serve"
+    assert c.run_dir.name == "20261201T023115Z-rig-monitor"

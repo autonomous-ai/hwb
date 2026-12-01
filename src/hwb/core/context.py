@@ -15,6 +15,8 @@ from .result import CheckResult, Status
 
 log = logging.getLogger(__name__)
 
+MAX_SAME_SECOND = 100
+
 
 @dataclass
 class RunContext:
@@ -29,9 +31,20 @@ class RunContext:
     def create(cls, base: Path, command: str) -> RunContext:
         started = datetime.now(timezone.utc)
         host = socket.gethostname().split(".")[0] or "unknown"
-        run_dir = base / f"{started:%Y%m%dT%H%M%SZ}-{host}-{command}"
-        run_dir.mkdir(parents=True, exist_ok=False, mode=0o750)
-        return cls(run_dir=run_dir, command=command, host=host, started_at=started)
+        stamp = f"{started:%Y%m%dT%H%M%SZ}"
+        base.mkdir(parents=True, exist_ok=True)
+        # Two runs started in the same second (one per GPU from a script) get -2, -3, ...
+        # after the timestamp, so the name still ends in -<command>.
+        for n in range(1, MAX_SAME_SECOND + 1):
+            run_dir = base / (
+                f"{stamp}-{host}-{command}" if n == 1 else f"{stamp}-{n}-{host}-{command}"
+            )
+            try:
+                run_dir.mkdir(exist_ok=False, mode=0o750)
+            except FileExistsError:
+                continue
+            return cls(run_dir=run_dir, command=command, host=host, started_at=started)
+        raise FileExistsError(f"{MAX_SAME_SECOND} runs already started at {stamp} in {base}")
 
     def add(self, *results: CheckResult) -> None:
         for r in results:

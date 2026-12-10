@@ -24,7 +24,7 @@ from ..core.errors import HwbError
 
 # The gateway releases submit to (gateway/ in this repo, deployed on Cloudflare). Override per
 # run with --gateway or HWB_GATEWAY, e.g. for a self-hosted gateway or `wrangler dev`.
-DEFAULT_GATEWAY = "https://hwb-gateway.autonomous-ai.workers.dev"
+DEFAULT_GATEWAY = "https://hwb.autonomous.ai"
 ENV_GATEWAY = "HWB_GATEWAY"  # a URL, or "off" to disable sharing
 DISABLED = "off"
 # The public gateway's upload cap (MAX_REPORT_BYTES in gateway/wrangler.toml). Checked locally

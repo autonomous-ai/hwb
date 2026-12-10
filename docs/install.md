@@ -147,7 +147,7 @@ Output from a root run lands in `./hwb-runs/` and is owned by root. Pass `--out 
 
 ## Air-gapped servers
 
-`info`, `bench cpu`, `bench thermal` and the install *plan* need no network. `submit` needs HTTPS to the gateway (`hwb-gateway.autonomous-ai.workers.dev`, or your `HWB_GATEWAY`). Applying an install needs network: it needs the distro mirrors, plus `developer.download.nvidia.com` on Debian. The upcoming GPU benchmark and vLLM test need PyPI and Hugging Face, or an offline wheelhouse and model directory (planned).
+`info`, `bench cpu`, `bench thermal` and the install *plan* need no network. `submit` needs HTTPS to the gateway (`hwb.autonomous.ai`, or your `HWB_GATEWAY`). Applying an install needs network: it needs the distro mirrors, plus `developer.download.nvidia.com` on Debian. The upcoming GPU benchmark and vLLM test need PyPI and Hugging Face, or an offline wheelhouse and model directory (planned).
 
 ## Uninstall
 

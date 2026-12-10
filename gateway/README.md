@@ -1,6 +1,6 @@
 # hwb gateway
 
-A Cloudflare Worker that lets operators share hwb acceptance reports as web pages. The public instance runs at **https://hwb-gateway.autonomous-ai.workers.dev**, and hwb releases submit there by default.
+A Cloudflare Worker that lets operators share hwb acceptance reports as web pages. The public instance runs at **https://hwb.autonomous.ai**, and hwb releases from 0.16.1 submit there by default. The original address, https://hwb-gateway.autonomous-ai.workers.dev, still serves the same reports, and earlier releases submit there; some browsers flag `workers.dev` links.
 
 It is **public**: anyone with hwb can submit without a token. Abuse is bounded rather than gated:
 - **Native rate limits:** Cloudflare rate-limiting bindings, per IP. Uploads get 5 per minute and page or API reads 120 per minute. They're a cheap first filter, but best-effort: counts sync asynchronously, so short bursts get through.

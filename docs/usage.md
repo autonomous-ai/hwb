@@ -277,7 +277,7 @@ hwb [--out DIR] submit [--gateway URL] [--label TEXT] [--run DIR ...] [-y] [--dr
 hwb [--out DIR] submit --delete ID [-y]
 ```
 
-Shares the runs in `--out` through the public [hwb gateway](../gateway/README.md) (`https://hwb-gateway.autonomous-ai.workers.dev`, no account or token needed) and prints the link plus a QR code to scan. The page looks just like `report.html`.
+Shares the runs in `--out` through the public [hwb gateway](../gateway/README.md) (`https://hwb.autonomous.ai`, no account or token needed) and prints the link plus a QR code to scan. The page looks just like `report.html`.
 
 1. **Sanitize, on the rig.** The host name becomes a stable alias (`rig-1a2b3c4d`). GPU UUIDs, serials (except GPU serials, kept to track a card), MAC/IP/email addresses, home directory paths and Xid process names are removed. The gateway checks all of this again.
 2. **Preview.** hwb lists the runs, how the rig will appear, what was removed and the destination.

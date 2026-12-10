@@ -384,6 +384,10 @@ def run_level(
         "total_tok_per_s": round((inputs + tokens) / wall, 1) if wall and prompt_tokens else None,
         "prompt_tokens_mean": round(inputs / len(prompt_tokens)) if prompt_tokens else None,
         "per_request_tok_per_s": round(1 / tpot_p50, 1) if tpot_p50 else None,
+        # min and p10 are the requests that did not wait behind other prompts' prefill: under
+        # concurrency p50 is mostly queueing, so compare prefill speed (e.g. PCIe Gen4 vs Gen5) on these.
+        "ttft_ms_min": _ms(min(ttft)) if ttft else None,
+        "ttft_ms_p10": _ms(percentile(ttft, 10)),
         "ttft_ms_p50": _ms(percentile(ttft, 50)),
         "ttft_ms_p90": _ms(percentile(ttft, 90)),
         "ttft_ms_p99": _ms(percentile(ttft, 99)),

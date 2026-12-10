@@ -379,6 +379,22 @@ def test_load_level_stats(endpoint: str) -> None:
         and lv["ttft_ms_p50"] is not None
         and lv["tpot_ms_p50"] is not None
     )
+    assert lv["ttft_ms_min"] <= lv["ttft_ms_p10"] <= lv["ttft_ms_p50"] <= lv["ttft_ms_p90"]
+
+
+def test_summary_shows_uncontended_ttft_under_concurrency() -> None:
+    from hwb.serve import _summary
+
+    one = {"output_tok_per_s": 120.0, "concurrency": 1, "ttft_ms_p50": 38.0, "ttft_ms_min": 37.0}
+    many = {
+        "output_tok_per_s": 640.0,
+        "concurrency": 16,
+        "ttft_ms_p50": 2410.0,
+        "ttft_ms_min": 917.0,
+    }
+    assert "min" not in _summary(one)
+    assert "TTFT p50 2410 ms (min 917 ms)" in _summary(many)
+    assert "min" not in _summary({"output_tok_per_s": 1.0, "concurrency": 4, "ttft_ms_p50": 5.0})
 
 
 # ---------------------------------------------------------------- end to end

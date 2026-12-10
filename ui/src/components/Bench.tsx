@@ -186,7 +186,7 @@ function LoadTable({ levels, caption, note, skipped }: { levels: Row[]; caption:
                 {withInput && <th className="num">Total tok/s</th>}
                 <th className="num">Output tok/s</th>
                 <th className="num">Per request tok/s</th>
-                <th className="num">TTFT p50 / p99</th>
+                <th className="num" title="min: a request that did not queue behind other prompts">TTFT min / p50 / p99</th>
                 <th className="num">TPOT p50</th>
                 <th className="num">Longest stall</th>
               </tr>
@@ -209,7 +209,7 @@ function LoadTable({ levels, caption, note, skipped }: { levels: Row[]; caption:
                   </td>
                   <td className="num">{fmt(lv.per_request_tok_per_s, 0) ?? <Dash />}</td>
                   <td className="num">
-                    {ms(lv.ttft_ms_p50)} / {ms(lv.ttft_ms_p99)}
+                    {ms(lv.ttft_ms_min)} / {ms(lv.ttft_ms_p50)} / {ms(lv.ttft_ms_p99)}
                   </td>
                   <td className="num">{ms(lv.tpot_ms_p50)}</td>
                   <td className="num">{ms(lv.max_stall_ms)}</td>

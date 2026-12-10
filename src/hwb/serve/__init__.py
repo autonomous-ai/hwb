@@ -342,7 +342,10 @@ def wait_ready(base: str, child: proc.Child, log_path: Path, timeout_s: float) -
 def _summary(level: dict[str, Any]) -> str:
     parts = [f"{level['output_tok_per_s']} tok/s at {level['concurrency']} concurrent"]
     if level.get("ttft_ms_p50") is not None:
-        parts.append(f"TTFT p50 {level['ttft_ms_p50']:.0f} ms")
+        ttft = f"TTFT p50 {level['ttft_ms_p50']:.0f} ms"
+        if level.get("concurrency", 1) > 1 and level.get("ttft_ms_min") is not None:
+            ttft += f" (min {level['ttft_ms_min']:.0f} ms)"
+        parts.append(ttft)
     if level.get("per_request_tok_per_s"):
         parts.append(f"{level['per_request_tok_per_s']} tok/s per request")
     return ", ".join(parts)

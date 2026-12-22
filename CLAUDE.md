@@ -4,7 +4,7 @@ hwb is an acceptance-test utility for **freshly provisioned NVIDIA GPU servers**
 
 ## Target environment (the rig, not the dev machine)
 
-- Xeon or EPYC/Threadripper (often dual-socket/NUMA) + 1–8 NVIDIA GPUs: RTX A6000 (Ampere, sm_86), RTX PRO 6000 Blackwell (sm_120), RTX 4090 (Ada, sm_89), RTX 5090 (Blackwell, sm_120), others.
+- Xeon or EPYC/Threadripper (often dual-socket/NUMA) + 1–8 NVIDIA GPUs: RTX PRO 6000 Blackwell (sm_120), RTX 4090 (Ada, sm_89), RTX 5090 (Blackwell, sm_120), others.
 - Ubuntu 22.04/24.04, Debian 12/13, Omarchy (Arch-based: `ID=arch` or `omarchy`, `pacman`).
 - The rig may be bare: no driver, no pip, no internet beyond the distro mirrors. Assume only `python3 >= 3.10` and coreutils.
 - Development happens on macOS, so code must import and unit-test there. Linux-only probes must degrade to SKIP or return empty data. They must never crash.
@@ -34,7 +34,9 @@ gateway/               Cloudflare Worker (JS): R2 report store, D1 analysis tabl
   share/               `hwb submit`: sanitize.py (privacy scrub; keep in sync with gateway/src/sanitize.js),
                        client.py (urllib upload/delete, terminal QR), command.py (preview + confirm flow)
   metrics/sampler.py   background time series while benchmarks run; CSV + downsampled report copy
-  bench/               cpu + thermal (load.py: stress-ng or stdlib workers; analysis.py: pure judging); memory/disk/gpu pending
+  metrics/pcie.py      GPU PCIe link state + AER counters over time; judged (gen while busy, width, errors, replays)
+  metrics/fans.py      hwmon fan RPM + GPU fan duty/RPM via NVML (ctypes)
+  bench/               cpu + thermal + monitor (load.py: stress-ng or stdlib workers; analysis.py: pure judging); memory/disk/gpu pending
   serve/               presets.py (vLLM launch presets per hardware, data only; optional docker template per preset),
                        container.py (`docker run` argv as data: GPUs, mounts, user; removed in finally), suite.py (answer checks + load sweep),
                        client.py (stdlib streaming OpenAI client with timings), __init__.py (launch/endpoint, teardown)
@@ -66,12 +68,12 @@ gateway/               Cloudflare Worker (JS): R2 report store, D1 analysis tabl
 
 ## Domain notes
 
-- Blackwell (RTX 50xx, RTX PRO 6000 Blackwell; compute_cap ≥ 10) needs the **open** kernel modules and driver ≥ 570 (R580+ recommended). It also needs CUDA ≥ 12.8 and PyTorch/vLLM wheels built for cu128 or newer. Ampere (A6000) works with either module flavor.
+- Blackwell (RTX 50xx, RTX PRO 6000 Blackwell; compute_cap ≥ 10) needs the **open** kernel modules and driver ≥ 570 (R580+ recommended). It also needs CUDA ≥ 12.8 and PyTorch/vLLM wheels built for cu128 or newer.
 - The CUDA toolkit (`nvcc`) is optional. torch and vllm pip wheels bundle the CUDA runtime and only need the driver (`libcuda.so.1`).
 - Ubuntu uses its own signed `nvidia-driver-<branch>-server-open` packages, which work with Secure Boot. Debian uses NVIDIA's CUDA repo (`cuda-keyring` + `nvidia-open`). Arch and Omarchy use `nvidia-open-dkms` + `nvidia-utils`, and the headers package must match the kernel flavor (`linux-lts-headers`, etc.).
 - Signals of a bad rig: nouveau loaded, a GPU on PCI but missing from nvidia-smi (Xid 79, "fallen off the bus"), PCIe width below max (bad riser or bifurcation), a link generation capped below what card and slot support (root port Target Link Speed: a BIOS setting on a clean link, a fallback when AER shows correctable errors since boot, typically once the chassis is hot), Xid events, thermal or power throttling under load, and an IOMMU in translated mode with 2+ GPUs (P2P copies return garbage while the driver reports P2P OK, so TP warmup hangs; fix: `iommu=pt`). The *current* PCIe gen drops at idle, which is normal: judge it only while the GPU is busy.
-- A6000 supports ECC and has a blower cooler. RTX 5090 draws up to 575 W, so check power limits and throttle reasons under the thermal burn.
-- **"A6000" is ambiguous.** RTX A6000 = Ampere, 48 GB, PCIe Gen4, 300 W. RTX PRO 6000 Blackwell = sm_120, 96 GB, PCIe **Gen5**, 600 W Workstation Edition (flow-through cooler: stacked cards breathe each other's exhaust), 300 W Max-Q (blower), passive Server Edition. Customers say "2x A6000" for either; trust `nvidia-smi` name and compute_cap. Expected link, VRAM budget and model choice all differ (e.g. DeepSeek-V4-Flash FP8, 168 GB, runs on 2x PRO 6000 with vLLM's b12x SM120 kernels, not on 2x RTX A6000).
+- RTX 5090 draws up to 575 W, so check power limits and throttle reasons under the thermal burn.
+- **RTX PRO 6000 Blackwell** = sm_120, 96 GB, PCIe **Gen5**: 600 W Workstation Edition (flow-through cooler: stacked cards breathe each other's exhaust), 300 W Max-Q (blower), passive Server Edition. DeepSeek-V4-Flash FP8 (168 GB) runs on 2x PRO 6000 with vLLM's b12x SM120 kernels. Trust `nvidia-smi` name and compute_cap over what a customer calls the card.
 
 ## Commands
 
@@ -91,6 +93,7 @@ Output goes to `hwb-runs/<UTC-timestamp>-<host>-<command>/{report.json,report.md
 - [x] `info` inventory: system, board, CPU, memory/DIMMs, NUMA, disks, NICs, hwmon temps, GPUs
 - [x] `install driver|cuda|tools`: dry-run plans + guarded apply
 - [x] `metrics/sampler.py`: background time series (procfs/hwmon/RAPL, NVML fans via ctypes in `metrics/fans.py` + nvidia-smi `-lms`) to CSV and the report
+- [x] `monitor`: the benchmark time series and judgements (temps, throttling, PCIe links) without adding load; `--live` + `-live.jsonl` for long soaks
 - [x] `bench cpu` (stress-ng or stdlib fallback) and `bench thermal`: phases, time series, charts in the viewer; `bench memory|disk` via stress-ng / sysbench / fio still open
 - [ ] `bench gpu`: torch payload in a uv venv: GEMM TFLOPS per dtype, memory bandwidth, H2D/D2H, P2P, NCCL all-reduce
 - [x] `serve`: presets per hardware, uv venv with vllm (`--install-vllm`), health wait, answer checks + load sweep, guaranteed teardown; `--endpoint` for running servers. Mark presets verified after a real run

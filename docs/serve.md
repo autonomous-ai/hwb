@@ -95,7 +95,7 @@ If an answer comes back empty because the model spent its whole token budget rea
 
 **Load test.** At each `--concurrency` level (default 1, 4, 16) it sends `--requests × concurrency` distinct streaming requests, each producing exactly `--max-tokens` (default 256) output tokens. It records:
 - output tokens/s in total, and per request;
-- time to first token (TTFT) p50/p90/p99;
+- time to first token (TTFT) p50/p90/p99, and min/p10: the requests that did not queue behind other prompts' prefill, so the clean prefill time;
 - time per output token (TPOT);
 - the longest stall between chunks;
 - errors.
@@ -104,13 +104,18 @@ The sampler records GPU temperature, power, clocks and PCIe links throughout.
 
 ```bash
 hwb serve --concurrency 1,8,32,64 --requests 8 --max-tokens 512   # a heavier sweep
+hwb serve --profiles all              # then chat 1k/1k, rag 8k/1k, reasoning 1k/8k, agent 32k/1k
 ```
+
+`--profiles` repeats the load test with the input and output lengths of published benchmarks; with tensor parallelism the long prompts also load the PCIe links between the GPUs. Details: [usage → `serve`](usage.md#serve).
+
+**Requests are streamed to `serve-requests.jsonl`** as they finish (phase, TTFT, duration, tokens; never the prompt or answer), and the samples to `serve-live.jsonl`, so a long run can be followed and copied off the rig while it goes (`hwb --live 60 serve ...` also prints a status line every minute).
 
 ## 4. Read and share the results
 
-- **Terminal:** `serve.checks` (passed or failed, with reasons), `serve.load`, for example "2100 tok/s at 16 concurrent, TTFT p50 900 ms, 140 tok/s per request", and `serve.pcie` for a local server: a GPU link below its generation while busy (with the cause when the BIOS limits the slot), a narrowed link, or PCIe errors.
-- **`hwb-runs/report.html` → Benchmarks → Model serving:** the summary numbers, each check with the model's actual answer, a table per concurrency level, the exact vLLM command, and GPU temperature, power, clock and PCIe charts.
-- **Run directory:** `vllm.log`, plus `serve.csv` and `serve-gpu.csv` with every sample.
+- **Terminal:** `serve.checks` (passed or failed, with reasons), `serve.load`, for example "994 tok/s at 16 concurrent, TTFT p50 178 ms (min 50 ms), 65.5 tok/s per request", one `serve.profile.<name>` per profile, `serve.fans`, and `serve.pcie` for a local server: a GPU link below its generation while busy (with the cause when the BIOS limits the slot), a narrowed link, or PCIe errors.
+- **`hwb-runs/report.html` → Benchmarks:** the summary numbers, each check with the model's actual answer, a table per concurrency level, the exact vLLM command, and GPU temperature, power, clock and PCIe charts.
+- **Run directory:** `vllm.log`, `serve-requests.jsonl` (one line per request), `serve-live.jsonl`, plus `serve.csv` and `serve-gpu.csv` with every sample.
 - **`hwb submit`:** uploads a sanitized copy and gives you a link to share.
 
 ## 5. Presets

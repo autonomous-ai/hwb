@@ -18,6 +18,7 @@
 | `gpu.libcuda` | `libcuda.so.1` is in the linker cache. PyTorch, vLLM and every CUDA app need it | **FAIL:** reinstall the driver package. Run `sudo ldconfig` |
 | `gpu.cuda_toolkit` | `nvcc` version, if installed. WARNs when the toolkit is newer than the driver supports | **SKIP** is normal: the toolkit is optional. **WARN:** upgrade the driver or install a matching `cuda-toolkit-X-Y` |
 | `gpu.pcie_kernel` | No PCIe errors (AER) in this boot's kernel log, and no thermal zone bound to a PCIe link-speed cooling device | **SKIP:** run as root to read the log. **WARN:** corrected errors, with the error types (`RxErr` = signal trouble at the receiver), the device and when they started (seconds after boot): on a GPU link they make it fall back a generation, usually once the area is hot. Check airflow, reseat card and riser, try another riser. **FAIL:** uncorrected errors. If the firmware handles AER (`_OSC: platform does not support [AER]`), the OS sees no corrected errors at all, and the check says so |
+| `gpu.amd_pcie` | AMD GPUs (read from sysfs, no ROCm tools needed): each card's slot link, which is the upstream port of the card's own PCIe switch, runs at full width and at the generation both card and slot support, with no errors since boot | **WARN:** a narrow or erroring link is usually the riser, the slot or the seating; a BIOS-capped generation is fixed in the slot's PCIe settings. **SKIP** with no AMD GPUs |
 | `gpu.xid` | No `NVRM: Xid` events in this boot's kernel log | **SKIP:** run as root to read the log. **WARN:** look up the codes. 13/31/43 are usually application faults. 48/63/64/94/95 are memory/ECC. 79 means the GPU fell off the bus (power, thermal, riser). 119/120 are GSP firmware. Reboot, then reproduce under `bench thermal` |
 
 ## GPUs passed through to VMs
@@ -31,7 +32,7 @@ A GPU bound to *nothing* still FAILs, and so does a host GPU missing from `nvidi
 
 ## Known-good results
 
-A healthy 2× A6000 server on Ubuntu 24.04:
+A healthy 2× RTX PRO 6000 Blackwell server on Ubuntu 24.04, run as root:
 
 ```
 PASS   gpu.pci            2 NVIDIA GPU(s) on PCI bus
@@ -40,19 +41,20 @@ PASS   gpu.kernel_module  nvidia 580.x (open kernel module)
 PASS   gpu.bound          all GPUs bound to nvidia
 PASS   gpu.secure_boot    Secure Boot enabled; module signed
 PASS   gpu.kernel_headers headers for running kernel present
-PASS   gpu.nvidia_smi     2 GPU(s): NVIDIA RTX A6000, NVIDIA RTX A6000 (CUDA 13.0)
-SKIP   gpu.blackwell      no Blackwell-class GPUs
+PASS   gpu.nvidia_smi     2 GPU(s): NVIDIA RTX PRO 6000 Blackwell Workstation Edition, ... (CUDA 13.0)
+PASS   gpu.blackwell      open kernel module, driver supports Blackwell
 PASS   gpu.pcie_link      PCIe link width and generation at max on all GPUs
 PASS   gpu.persistence    persistence mode on
+PASS   gpu.iommu          IOMMU passthrough for the GPUs
 PASS   gpu.libcuda        libcuda.so.1 at /lib/x86_64-linux-gnu/libcuda.so.1
 SKIP   gpu.cuda_toolkit   nvcc not found (optional: ...)
-PASS   gpu.pcie_kernel     no PCIe errors in the kernel log this boot
+PASS   gpu.pcie_kernel    no PCIe errors in the kernel log this boot
 PASS   gpu.xid            no Xid events this boot
+SKIP   gpu.amd_pcie       no AMD GPUs
 ```
 
 ## GPU-specific notes
 
-- **RTX A6000** (Ampere, sm_86, 48 GB GDDR6 with ECC, blower cooler, 300 W). Works with either module flavor. ECC state shows up in the inventory.
 - **RTX 5090** (Blackwell, sm_120, 32 GB GDDR7, up to 575 W). Requires the open modules, driver ≥ 570, CUDA ≥ 12.8, and PyTorch/vLLM wheels built for cu128 or newer. Check the PSU headroom and the 12V-2x6 connectors before burn-in.
 - **RTX PRO 6000 Blackwell** (sm_120, 96 GB GDDR7 with ECC, **PCIe Gen5 x16**). Same driver/CUDA requirements as the RTX 5090. Comes in three editions:
   - **Workstation Edition**, 600 W, flow-through cooler. Two stacked cards breathe each other's exhaust, so watch the upper card in `bench thermal` or `monitor`. Seat the 12V-2x6 connectors fully.
@@ -60,8 +62,11 @@ PASS   gpu.xid            no Xid events this boot
   - **Server Edition**, passive. It needs chassis airflow.
 
   Its healthy busy link is **Gen5**: a drop to Gen4 under load is already a downgrade.
+- **RTX 4090** (Ada, sm_89, 24 GB, PCIe **Gen4**). A healthy busy link is Gen4.
+- **AMD Radeon AI PRO R9700** (RDNA4 gfx1201, 32 GB). No NVIDIA driver checks apply: `info` lists the card, `gpu.amd_pcie` judges its slot link, and `serve` runs it only in docker.
 
-**"A6000" is ambiguous.** "RTX A6000" (Ampere, 48 GB, Gen4) and "RTX PRO 6000 Blackwell" (96 GB, Gen5) are often both called "A6000". Check the GPU name and compute capability in the hwb report (or `nvidia-smi --query-gpu=name,compute_cap --format=csv`) before reasoning about expected PCIe generation, memory budget or which model builds will run. hwb itself always compares a link with *its own* maximum, so its PCIe findings are right for either card.
+Always check the GPU name and compute capability in the report (or `nvidia-smi --query-gpu=name,compute_cap --format=csv`) before reasoning about the expected PCIe generation, memory budget or which model builds will run. hwb compares each link with *its own* maximum, so its PCIe findings hold for any card.
+
 
 ## PCIe debug data
 

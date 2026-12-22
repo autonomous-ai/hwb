@@ -18,10 +18,11 @@ Optional tools make some results richer. hwb works without them and marks the af
 |---|---|---|
 | `dmidecode` (run as root) | per-DIMM memory details | `dmidecode` |
 | `lsblk` | disk models and transport | `util-linux` (always present) |
-| `journalctl` (run as root) | Xid error scan | systemd (always present) |
+| `journalctl` (run as root) | Xid and PCIe error (AER) scan of the kernel log | systemd (always present) |
 | `stress-ng` | comparable `bench cpu` / `bench thermal` scores (without it, a built-in Python load runs instead) | `hwb install tools` installs it |
-| `fio`, `sysbench`, `lm-sensors`, `nvtop` | upcoming benchmarks, interactive monitoring | `hwb install tools` installs them |
-| root (`sudo`) | CPU package power (RAPL) in benchmarks, DIMM details, Xid scan | |
+| `fio`, `sysbench`, `lm-sensors`, `nvtop` | upcoming memory and disk benchmarks, interactive monitoring | `hwb install tools` installs them |
+| `docker` (user in the `docker` group) | `serve` presets that run in a container, `--docker`, AMD GPUs | distro package; NVIDIA also needs the NVIDIA Container Toolkit |
+| root (`sudo`) | CPU package power (RAPL) in benchmarks, DIMM details, Xid and PCIe log scan, PCIe register values | |
 
 `hwb install tools` prints the install commands for these, and `--apply` runs them (see [usage](usage.md#install)).
 
@@ -104,7 +105,7 @@ python3 hwb.pyz --version
 chmod +x hwb.pyz && ./hwb.pyz            # also works: it has a shebang
 ```
 
-The bundle is about 25 KB and needs no other files on the server. Rebuild it after you pull changes.
+The bundle is about 200 KB (most of it the report viewer) and needs no other files on the server. Rebuild it after you pull changes.
 
 ## Method 2 — git checkout + launcher
 
@@ -147,7 +148,7 @@ Output from a root run lands in `./hwb-runs/` and is owned by root. Pass `--out 
 
 ## Air-gapped servers
 
-`info`, `bench cpu`, `bench thermal` and the install *plan* need no network. `submit` needs HTTPS to the gateway (`hwb.autonomous.ai`, or your `HWB_GATEWAY`). Applying an install needs network: it needs the distro mirrors, plus `developer.download.nvidia.com` on Debian. The upcoming GPU benchmark and vLLM test need PyPI and Hugging Face, or an offline wheelhouse and model directory (planned).
+`info`, `bench cpu`, `bench thermal` and the install *plan* need no network. `submit` needs HTTPS to the gateway (`hwb.autonomous.ai`, or your `HWB_GATEWAY`). Applying an install needs network: it needs the distro mirrors, plus `developer.download.nvidia.com` on Debian. `serve --install-vllm` needs PyPI, and a model not yet on the machine needs Hugging Face; a model already in a local cache or directory serves offline. Docker presets need their image pulled once. An offline bundle (pyz + uv + wheelhouse) is planned.
 
 ## Uninstall
 

@@ -34,11 +34,15 @@ sudo hwb install tools --apply
 sudo hwb bench cpu
 sudo hwb bench thermal --duration 600
 
-# 5. Real-model smoke test (work in progress)
-hwb serve --model Qwen/Qwen3-8B
+# 4. Real model: answer checks + load test (the preset for this hardware; tests a running server if there is one)
+hwb serve --list
+hwb serve
 
-# Or run everything in one go:
-hwb all --duration 300 --model Qwen/Qwen3-8B
+# 5. Share the results (sanitized, previewed, confirmed)
+hwb submit
+
+# Or steps 1 and 3 (plus serve with a preset) in one go:
+sudo hwb all --duration 300 --preset qwen3.5-122b-a10b-nvfp4
 ```
 
 Attach `hwb-runs/report.html` to the server's acceptance ticket. It holds every run in that folder, with an overview tab. Paste `report.md` from a run directory if the ticket needs plain text.
@@ -98,7 +102,7 @@ hwb install {driver,cuda,tools} [--apply] [-y] [--branch N] [--cuda-version X.Y]
 Steps run in order and **stop at the first failure**. The failing step's stderr is shown in the result, and the full output is in `hwb.log.jsonl`. After `install driver --apply`, reboot and run `hwb` again.
 
 Notes:
-- All drivers use the **open kernel modules**. Blackwell (RTX 50xx, RTX PRO 6000 Blackwell) requires them, and NVIDIA recommends them for Ampere (RTX A6000) as well.
+- All drivers use the **open kernel modules**. Blackwell (RTX 50xx, RTX PRO 6000 Blackwell) requires them, and NVIDIA recommends them for Turing and newer.
 - The CUDA toolkit (`nvcc`) is **optional**. PyTorch and vLLM wheels bundle their own CUDA runtime and only need the driver.
 - On Debian with Secure Boot on, enroll the DKMS MOK key (`mokutil --import`) or disable Secure Boot.
 - Omarchy usually installs the NVIDIA driver during OS setup. Run `hwb` before installing anything.
@@ -158,7 +162,7 @@ hwb --live 60 monitor --duration 86400
 tail -f hwb-runs/*-monitor/monitor-live.jsonl         # one JSON line per sample, as it is taken
 ```
 
-Use it for problems that only show under real jobs after a while. Example: a customer reports GPUs dropping a PCIe generation after some time (Gen5 → Gen4 on Blackwell cards, Gen4 → Gen3 on Ampere/Ada). Run `sudo hwb monitor --duration 3600` during their workload. If a busy GPU's link drops a generation while its error count rises and temperatures climb, that's a marginal PCIe channel (riser, retimer, slot, contacts) losing margin as the chassis warms. CPU throttling itself doesn't change link speed.
+Use it for problems that only show under real jobs after a while. Example: a customer reports GPUs dropping a PCIe generation after some time (Gen5 → Gen4 on Blackwell cards, Gen4 → Gen3 on an RTX 4090). Run `sudo hwb monitor --duration 3600` during their workload. If a busy GPU's link drops a generation while its error count rises and temperatures climb, that's a marginal PCIe channel (riser, retimer, slot, contacts) losing margin as the chassis warms. CPU throttling itself doesn't change link speed.
 
 ### `serve`
 
@@ -182,7 +186,7 @@ Hosts a real model with vLLM, or tests one that's already running, and measures 
    - a tool call (`get_weather("Chicago")`), which only passes when the tool-call parser is set up.
 2. **Load test** at each `--concurrency` level, sending `--requests × concurrency` distinct streaming requests with a fixed output length (`--max-tokens`, forced with vLLM's `ignore_eos`). It records:
    - output tokens/s in total and per request;
-   - time to first token (p50/p90/p99);
+   - time to first token: p50/p90/p99, plus min and p10, the requests that did not queue behind other prompts' prefill (the clean prefill time at that load);
    - time per output token;
    - the longest pause between chunks;
    - errors.
@@ -255,7 +259,7 @@ Models that don't fit 192 GB with room for KV cache are left out: GLM-5.x (≥ 2
 hwb all [--duration SECONDS] [--interval SECONDS] [--preset NAME]
 ```
 
-Runs `info`, then `bench all`, plus `serve` with that preset if `--preset` is given. Everything goes into a single run directory and report.
+Runs `info`, then `bench all` (today `cpu` and `thermal`; the others SKIP), plus `serve` with that preset if `--preset` is given. Everything goes into a single run directory and report.
 
 ### `update`
 
@@ -358,7 +362,7 @@ Use these in scripts, for example `hwb || alert "rig01 GPU stack broken"`.
 `<--out>/report.html` is the **one** report page for that output directory, regenerated after every run from all `*/report.json` beside it. It is self-contained (inline CSS/JS, no network) and opens in any current browser with JavaScript on.
 
 - **Run tabs** (top bar): **Overview** first, then each run, newest first. The overview keeps the latest result of each check across runs, says which run it came from, and lists the runs. Runs from several hosts in one folder get one overview per host.
-- **Section tabs** (per run or overview): Summary (verdict, counts, "needs attention" with hints), Checks (filter by status and text, expandable data), Inventory, GPU driver, Install plan, Raw JSON (with download).
+- **Section tabs** (per run or overview): Summary (verdict, counts, "needs attention" with hints), Checks (filter by status and text, expandable data), Benchmarks (time-series charts, model serving tables), Inventory, GPU driver, Install plan, Raw JSON (with download).
 - The current tab lives in the URL (`report.html#/<run>/<tab>`), so links and the back button work. Printing includes every section of the current tab's run.
 - Everything in that folder goes into the page. Use a separate `--out` per rig if you share the file outside your team.
 

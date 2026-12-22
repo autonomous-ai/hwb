@@ -81,16 +81,26 @@ On macOS everything degrades to SKIP or FAIL ("no NVIDIA GPU"). That's expected,
 
 ```
 src/hwb/
-  cli.py             subcommands, exit codes, signal handling
-  core/              proc (subprocess+audit), log, result, context, report, platform
+  cli.py             subcommands, exit codes, signal handling, the submit offer after a run
+  config.py          `hwb config`: ~/.config/hwb/config.json (submit, label, gateway)
+  update.py          daily release check, `hwb update --apply`
+  core/              proc (the only subprocess spawner, with audit log), log, result, context,
+                     report (report.json/md), report_html (<out>/report.html), platform, errors
   nvsmi.py           nvidia-smi wrapper
   detect/gpu.py      gather() -> GpuFacts; check_* pure functions; CHECKS tuple
-  metrics/collect.py inventory collectors; COLLECTORS dict
+  metrics/           collect (inventory, COLLECTORS dict), sampler (time series), pcie (link state
+                     and AER counters), fans (hwmon + NVML), amdgpu (AMD cards from sysfs),
+                     workloads (model servers already on the GPUs), live (-live.jsonl, --live lines)
   install/plan.py    per-distro Step lists; execute()
-  bench/, serve/     work in progress
+  bench/             cpu, thermal, monitor; load (stress-ng or stdlib workers), analysis (judging)
+  serve/             presets, weights (models on disk), container (docker argv), suite (answer
+                     checks + load test), client (streaming OpenAI client); __init__ launches and
+                     always tears down
+  share/             `hwb submit`: sanitize, client (upload, QR), command (preview + confirm)
   assets/index.html  prebuilt report viewer (generated from ui/, do not edit)
-tests/               parser and check tests with synthetic inputs
+tests/               unit tests with synthetic inputs, plus test_flow.py end to end on a fake rig
 ui/                  report viewer source (React + Vite, single-file build)
+gateway/             Cloudflare Worker behind `hwb submit` (see gateway/README.md)
 ```
 
 `tests/test_flow.py` runs the real CLI end to end against a simulated rig: shell-script stand-ins for

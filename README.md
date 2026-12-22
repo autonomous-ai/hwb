@@ -3,7 +3,7 @@
 [![CI](https://github.com/autonomous-ai/hwb/actions/workflows/ci.yml/badge.svg)](https://github.com/autonomous-ai/hwb/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/autonomous-ai/hwb)](https://github.com/autonomous-ai/hwb/releases)
 
-Run hwb on a freshly racked NVIDIA GPU server (Xeon or Threadripper/EPYC with RTX A6000, RTX PRO 6000 Blackwell, RTX 4090/5090 or similar, on Ubuntu, Debian or Omarchy). It answers three questions:
+Run hwb on a freshly racked NVIDIA GPU server (Xeon or Threadripper/EPYC with RTX PRO 6000 Blackwell, RTX 4090/5090 or similar, on Ubuntu, Debian or Omarchy; AMD Radeon AI PRO R9700 for inventory, monitoring and serving in docker). It answers three questions:
 
 1. **Is the GPU driver stack healthy, and what hardware is in the box?** (`hwb`)
 2. **Does it perform and stay cool under sustained load?** (`hwb bench cpu`, `hwb bench thermal`)
@@ -53,7 +53,8 @@ Each run also writes its own files to `./hwb-runs/<UTC time>-<host>-<command>/`:
 |---|---|
 | `report.md` | readable summary table: paste it into a ticket |
 | `report.json` | machine-readable results, inventory and benchmark time series |
-| `bench-*.csv` | every benchmark sample at full resolution (CPU, and GPUs in `*-gpu.csv`) |
+| `<name>.csv`, `<name>-gpu.csv` | every sample of a benchmark, `monitor` or `serve` at full resolution |
+| `<name>-live.jsonl` | the same samples, streamed while the run goes (follow it during a long soak) |
 | `hwb.log.jsonl` | audit log: every command hwb executed, with exit code, duration and output |
 
 `hwb submit` uploads to the public [hwb gateway](gateway/README.md), a Cloudflare Worker in this repo. No account is needed.
@@ -75,13 +76,13 @@ Interactive runs offer to submit at the end; `hwb config` (a menu) or `hwb confi
 
 | command | status |
 |---|---|
-| `info` (default): driver checks | ✅ nouveau, kernel module, PCI binding, Secure Boot, headers, nvidia-smi, Blackwell, PCIe width and generation, persistence, libcuda, CUDA toolkit, Xid |
-| `info` (default): inventory | ✅ system, board, CPU, memory/DIMMs, NUMA, disks, NICs, temperatures, GPUs |
+| `info` (default): driver checks | ✅ nouveau, kernel module, PCI binding, Secure Boot, headers, nvidia-smi, Blackwell, PCIe width and generation, PCIe kernel log (AER), IOMMU mode with 2+ GPUs, persistence, libcuda, CUDA toolkit, Xid; AMD cards: slot link |
+| `info` (default): inventory | ✅ system, board, CPU, memory/DIMMs, NUMA, disks, NICs, temperatures, GPUs (NVIDIA and AMD) |
 | `install driver\|cuda\|tools` | ✅ dry-run plans, guarded `--apply` |
 | `bench cpu`, `bench thermal` | ✅ load (stress-ng or built-in fallback) with a time series of CPU and GPU temperature, utilisation, clocks, power and fan speeds; charts in the report |
 | `monitor` | ✅ the same time series and judgements as the benchmarks, recorded while the machine runs its own workload; includes GPU PCIe links (generation while busy, width, error counters, replays) |
 | `bench memory\|disk\|gpu` | 🚧 reports SKIP "not implemented yet" |
-| `serve` | ✅ vLLM presets per hardware (2× RTX PRO 6000 Blackwell: DeepSeek V4 Flash, Qwen 3.5/3.6/3.8, GLM 4.5 Air/4.7 Flash; 1× RTX PRO 6000 and 1× AMD Radeon AI PRO R9700: Inkling 2 Mini), in a local vLLM or in docker (per-preset images, `--docker`, `--image`), or `--endpoint` for a running server; answer checks + load test (tokens/s, time to first token, time per token) with GPU sampling |
+| `serve` | ✅ vLLM presets per hardware (2× RTX PRO 6000 Blackwell: DeepSeek V4 Flash, Qwen 3.5/3.6/3.8, GLM 4.5 Air/4.7 Flash; 1× RTX PRO 6000 and 1× AMD Radeon AI PRO R9700: Inkling 2 Mini), in a local vLLM or in docker (per-preset images, `--docker`, `--image`), or `--endpoint` for a running server; answer checks + load test (tokens/s, time to first token incl. the fastest unqueued request, time per token), optional long-prompt profiles (`--profiles`), GPU sampling |
 | `serve`: model weights | ✅ finds weights already on the machine (HF caches incl. other users', ModelScope, model dirs; Ollama/LM Studio as GGUF), prefers presets already on disk, `--model` runs any of them; downloads go to the shared HF cache after a disk check |
 | `info`: models on the GPUs | ✅ running model servers (vLLM, SGLang, llama.cpp, Ollama, TGI, Triton) with model, port, GPUs and memory; `serve` tests them instead of launching another |
 | `submit` | ✅ sanitized upload to the public gateway, link and QR code, delete token |

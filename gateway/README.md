@@ -35,7 +35,7 @@ Removed or replaced:
 - email addresses;
 - home directory paths, replaced by `~`;
 - process names in Xid events;
-- the keys `uuid`, `serial*`, `mac*`, `ip*`, `hostname`, `fqdn`, `machine_id`, `user*` and `email` wherever they appear.
+- the keys `uuid`, `serial*`, `mac*`, `ip*`, `hostname`, `fqdn`, `machine_id`, `user*` and `email` wherever they appear. `gpu_serial` is kept on purpose: it tracks a physical card across slots and reports.
 
 Run ids are rebuilt from timestamp, alias and command. The uploader's IP address is never stored; see the rate limits above for the hourly salted hash. Keep the two sanitizers in sync, and test both (`tests/test_share.py`, `test/gateway.test.js`).
 

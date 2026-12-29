@@ -181,6 +181,36 @@ PAITON_W3_IMAGE = (
 )
 _DSPARK7 = '{"method":"dspark","num_speculative_tokens":7,"draft_sample_method":"probabilistic"}'
 
+# Qwen4-35B-A3B (Qwen, 2026-12-03, Apache-2.0): 35B / 3B active MoE + 20B n-gram embeddings (kept
+# in host RAM, ~20.5 GB) + 2B MTP. FP8 is 60.2 GB on disk, 39.7 GB on the GPU. Needs vLLM >= 0.36
+# (unreleased): it runs from the image of vLLM's recipe, with the Rust frontend.
+QWEN4 = "Qwen/Qwen4-35B-A3B-FP8"
+QWEN4_REVISION = "96ea0a8503cae69ab63ba4710bce595e50d2998e"
+QWEN4_CONTAINER = Container("vllm/vllm-openai:qwen4", env=(("VLLM_USE_RUST_FRONTEND", "1"),))
+# MTP k=3 as in the recipe; on RTX PRO 6000 the recipe adds an NVFP4 draft lm_head.
+_QWEN4_MTP = (
+    '{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true,'
+    '"draft_lm_head_quantization":"nvfp4"}'
+)
+_QWEN4 = (
+    "--trust-remote-code",
+    "--max-model-len", "262144",
+    "--gpu-memory-utilization", "0.90",
+    "--kv-cache-dtype", "nvfp4",
+    "--attention-config.indexer_kv_dtype", "fp8",
+    "--enable-prefix-caching",
+    "--enable-prompt-tokens-details",
+    "--disable-flashinfer-autotune",
+    "--reasoning-parser", "qwen4",
+    "--tool-call-parser", "qwen4",
+    "--enable-auto-tool-choice",
+    "--speculative-config", _QWEN4_MTP,
+)  # fmt: skip
+_QWEN4_SOURCES = (
+    "https://recipes.vllm.ai/Qwen/Qwen4-35B-A3B",
+    "https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8",
+)
+
 
 def _paiton(image: str) -> Container:
     """Eliovp's launcher (serve-docker.sh): the image's own command, port 8042, cache in
@@ -395,6 +425,39 @@ PRESETS: tuple[Preset, ...] = (
         ),
     ),
     Preset(
+        name="qwen4-35b-a3b-fp8-dp2",
+        family="qwen",
+        hardware="2x-rtx-pro-6000-blackwell",
+        model=QWEN4,
+        revision=QWEN4_REVISION,
+        weights_gb=60.2,
+        quant="fp8",
+        context=262144,
+        container=QWEN4_CONTAINER,
+        no_thinking={"enable_thinking": False},
+        notes="One full copy per GPU (data parallel): the most requests per second for a model "
+              "that fits one card. 262K context (native 1M). Each copy keeps the n-gram table in "
+              "host RAM (~20.5 GB).",
+        sources=_QWEN4_SOURCES,
+        args=("--data-parallel-size", "2", "--max-num-seqs", "64", *_QWEN4),
+    ),
+    Preset(
+        name="qwen4-35b-a3b-fp8-tp2",
+        family="qwen",
+        hardware="2x-rtx-pro-6000-blackwell",
+        model=QWEN4,
+        revision=QWEN4_REVISION,
+        weights_gb=60.2,
+        quant="fp8",
+        context=262144,
+        container=QWEN4_CONTAINER,
+        no_thinking={"enable_thinking": False},
+        notes="Both GPUs as one (tensor parallel): lower latency per stream than DP2, fewer "
+              "requests per second. For the TP2 vs DP2 comparison.",
+        sources=_QWEN4_SOURCES,
+        args=("--tensor-parallel-size", "2", "--max-num-seqs", "64", *_QWEN4),
+    ),
+    Preset(
         name="glm-4.5-air-fp8",
         family="glm",
         hardware="2x-rtx-pro-6000-blackwell",
@@ -468,6 +531,22 @@ PRESETS: tuple[Preset, ...] = (
             "--enable-auto-tool-choice",
             "--speculative-config", _DSPARK7,
         ),
+    ),
+    Preset(
+        name="qwen4-35b-a3b-fp8",
+        family="qwen",
+        hardware="1x-rtx-pro-6000-blackwell",
+        model=QWEN4,
+        revision=QWEN4_REVISION,
+        weights_gb=60.2,
+        quant="fp8",
+        context=262144,
+        container=QWEN4_CONTAINER,
+        no_thinking={"enable_thinking": False},
+        notes="vLLM's recipe on one card: MTP k=3 with an NVFP4 draft lm_head, NVFP4 KV cache, "
+              "262K context (native 1M). The n-gram table stays in host RAM (~20.5 GB).",
+        sources=_QWEN4_SOURCES,
+        args=("--max-num-seqs", "32", *_QWEN4),
     ),
     Preset(
         name="inkling-2-mini-5090",

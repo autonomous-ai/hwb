@@ -68,6 +68,10 @@ describe("upload", () => {
     expect((await submit("{nope")).res.status).toBe(400);
     expect((await submit({ runs: [] })).res.status).toBe(422);
     expect((await submit({ runs: [{ id: "x", report: { host: "h" } }] })).res.status).toBe(422);
+    const madeUp = bundleOf({ ...healthy, command: "bandwidthtest" });
+    const rejected = await submit(madeUp);
+    expect(rejected.res.status).toBe(422);
+    expect(rejected.body.error).toMatch(/command must be one of/);
     const big = bundleOf(healthy);
     big.runs[0].report.sections.padding = "x".repeat(600_000);
     const { res } = await submit(big);

@@ -104,13 +104,16 @@ function compactTs(iso) {
 }
 
 const STATUSES = new Set(["pass", "warn", "fail", "skip", "error"]);
+// hwb commands that write a run report (detect: an older name for the driver checks).
+// Anything else is not an hwb report: probes posted 12-23/24 used made-up commands.
+const COMMANDS = new Set(["info", "detect", "install", "bench", "monitor", "serve", "all"]);
 
 function validateReport(r, i) {
   const where = `runs[${i}].report`;
   if (!r || typeof r !== "object" || Array.isArray(r)) throw new ValidationError(`${where} must be an object`);
   if (typeof r.host !== "string" || !r.host) throw new ValidationError(`${where}.host missing`);
-  if (typeof r.command !== "string" || !/^[a-z]{1,32}$/.test(r.command))
-    throw new ValidationError(`${where}.command invalid`);
+  if (typeof r.command !== "string" || !COMMANDS.has(r.command))
+    throw new ValidationError(`${where}.command must be one of ${[...COMMANDS].join(", ")}`);
   if (typeof r.started_at !== "string" || Number.isNaN(Date.parse(r.started_at)))
     throw new ValidationError(`${where}.started_at invalid`);
   if (!Array.isArray(r.results)) throw new ValidationError(`${where}.results must be a list`);

@@ -128,6 +128,7 @@ KNOWN_PARSERS = {
     "qwen3_coder",
     "qwen3_xml",
     "qwen3_json",
+    "qwen4",  # vLLM >= 0.36 (the qwen4 image)
 }  # in vLLM
 
 
@@ -177,7 +178,7 @@ def test_hardware_matching() -> None:
     # a 2-card rig runs the 1-card presets too, its own first; one card does not run 2-card ones
     names = [p.name for p in presets.for_hardware(hw)]
     assert names[0] == "deepseek-v4-flash-vision" and "inkling-2-mini" in names
-    assert [p.name for p in presets.for_hardware(one)] == ["inkling-2-mini"]
+    assert [p.name for p in presets.for_hardware(one)] == ["inkling-2-mini", "qwen4-35b-a3b-fp8"]
     r9700 = presets.Gpu("AMD gfx1201 (device 0x7551)", 31.9, "gfx1201")
     rx9070 = presets.Gpu("AMD gfx1201 (device 0x7550)", 15.9, "gfx1201")
     amd = presets.matching_hardware([r9700])

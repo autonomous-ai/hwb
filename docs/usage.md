@@ -237,8 +237,8 @@ The presets for **2× RTX PRO 6000 Blackwell** (2 × 96 GB, sm_120):
 | `qwen3.5-122b-a10b-nvfp4` (default) | nvidia/Qwen3.5-122B-A10B-NVFP4 | 84 GB | verified (886 tok/s at 16 concurrent) |
 | `qwen3.8-flash-next-nvfp4` | nvidia/Qwen3.8-Flash-Next-NVFP4 | 133 GB | untested |
 | `qwen3.6-35b-a3b-fp8` | Qwen/Qwen3.6-35B-A3B-FP8 (one copy per GPU) | 38 GB | untested |
-| `qwen4-35b-a3b-fp8-dp2` | Qwen/Qwen4-35B-A3B-FP8 @ `96ea0a8` (one copy per GPU), docker `vllm/vllm-openai:qwen4` | 60 GB on disk, 40 GB per GPU | untested |
-| `qwen4-35b-a3b-fp8-tp2` | same, both GPUs as one (tensor parallel) | 60 GB | untested |
+| `qwen4-35b-a3b-fp8-dp2` | Qwen/Qwen4-35B-A3B-FP8 @ `96ea0a8` (one copy per GPU), docker `vllm/vllm-openai:qwen4` (pinned digest) | 60 GB on disk, 40 GB per GPU | verified (2,942 tok/s at 32 concurrent; 3,659 tok/s out at 1k in / 8k out) |
+| `qwen4-35b-a3b-fp8-tp2` | same, both GPUs as one (tensor parallel) | 60 GB | verified (298 tok/s one stream; 2,722 tok/s at 32 concurrent) |
 | `glm-4.5-air-fp8` | zai-org/GLM-4.5-Air-FP8 | 113 GB | untested |
 | `glm-4.7-flash` | zai-org/GLM-4.7-Flash | 62 GB bf16 | untested |
 
@@ -247,7 +247,7 @@ For **1× RTX PRO 6000 Blackwell** (96 GB), **1× RTX 5090** (32 GB) and **1× A
 | preset | hardware | image | published numbers | status |
 |---|---|---|---|---|
 | `inkling-2-mini` | 1× RTX PRO 6000 | vLLM nightly (digest from Hugging Face's single-card hill-climb), DSpark k=7, 262K context | 190.6 tok/s one stream, 716 tok/s at 8 | untested |
-| `qwen4-35b-a3b-fp8` | 1× RTX PRO 6000 | `vllm/vllm-openai:qwen4` (vLLM ≥ 0.36 is unreleased), vLLM recipe: MTP k=3 with NVFP4 draft head, NVFP4 KV cache, 262K context; the 20B n-gram table stays in host RAM (~20.5 GB) | none on this card yet | untested |
+| `qwen4-35b-a3b-fp8` | 1× RTX PRO 6000 | `vllm/vllm-openai:qwen4` (vLLM ≥ 0.36 is unreleased), vLLM recipe: MTP k=3 with NVFP4 draft head, NVFP4 KV cache, 262K context; the 20B n-gram table stays in host RAM (~20.5 GB) | measured: 2,259 tok/s at 32 concurrent, 301 tok/s one stream at 1k in / 8k out | verified |
 | `inkling-2-mini-5090` | 1× RTX 5090 | same image and DSpark k=7, 64K context with at most 16 sequences (32 GB card; `NVIDIA_DISABLE_REQUIRE=1` on R580 drivers) | measured: 194.3 tok/s one stream, 394.9 at 4 | verified |
 | `inkling-2-mini-r9700` | 1× R9700 | Eliovp Paiton `inkling-2-mini-rdna4-v1.2.0` (its own command, exact output) | 93.9 tok/s one stream, 249.7 at 4 | runs: 108.8 / 266.4 measured |
 | `inkling-2-mini-r9700-w3` | 1× R9700 | Paiton W3: 3-bit routed experts (faster, not exact output) | 179.7 tok/s one stream, 400.5 at 4 | runs: 136.7 / 346.6 measured |

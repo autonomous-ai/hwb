@@ -186,7 +186,11 @@ _DSPARK7 = '{"method":"dspark","num_speculative_tokens":7,"draft_sample_method":
 # (unreleased): it runs from the image of vLLM's recipe, with the Rust frontend.
 QWEN4 = "Qwen/Qwen4-35B-A3B-FP8"
 QWEN4_REVISION = "96ea0a8503cae69ab63ba4710bce595e50d2998e"
-QWEN4_CONTAINER = Container("vllm/vllm-openai:qwen4", env=(("VLLM_USE_RUST_FRONTEND", "1"),))
+# vllm/vllm-openai:qwen4 as pulled on 2026-12-30 (the recipe's tag), pinned so runs compare.
+QWEN4_IMAGE = (
+    "vllm/vllm-openai@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286"
+)
+QWEN4_CONTAINER = Container(QWEN4_IMAGE, env=(("VLLM_USE_RUST_FRONTEND", "1"),))
 # MTP k=3 as in the recipe; on RTX PRO 6000 the recipe adds an NVFP4 draft lm_head.
 _QWEN4_MTP = (
     '{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true,'
@@ -434,10 +438,13 @@ PRESETS: tuple[Preset, ...] = (
         quant="fp8",
         context=262144,
         container=QWEN4_CONTAINER,
+        status=VERIFIED,
         no_thinking={"enable_thinking": False},
         notes="One full copy per GPU (data parallel): the most requests per second for a model "
               "that fits one card. 262K context (native 1M). Each copy keeps the n-gram table in "
-              "host RAM (~20.5 GB).",
+              "host RAM (~20.5 GB). Verified on 2x RTX PRO 6000 WS (2026-12-30): 5/5 answer checks, "
+              "2942 tok/s at 32 concurrent (100 tok/s per request), 3659 tok/s out at 1k in / 8k "
+              "out; each copy sees half the requests, so it pulls ahead of TP2 from ~32 concurrent.",
         sources=_QWEN4_SOURCES,
         args=("--data-parallel-size", "2", "--max-num-seqs", "64", *_QWEN4),
     ),
@@ -451,9 +458,11 @@ PRESETS: tuple[Preset, ...] = (
         quant="fp8",
         context=262144,
         container=QWEN4_CONTAINER,
+        status=VERIFIED,
         no_thinking={"enable_thinking": False},
-        notes="Both GPUs as one (tensor parallel): lower latency per stream than DP2, fewer "
-              "requests per second. For the TP2 vs DP2 comparison.",
+        notes="Both GPUs as one (tensor parallel): faster per stream than DP2, fewer requests per "
+              "second. Verified on 2x RTX PRO 6000 WS (2026-12-30): 5/5 answer checks, 298 tok/s "
+              "one stream (416 at 1k in / 8k out), 2722 tok/s at 32 concurrent.",
         sources=_QWEN4_SOURCES,
         args=("--tensor-parallel-size", "2", "--max-num-seqs", "64", *_QWEN4),
     ),
@@ -542,9 +551,12 @@ PRESETS: tuple[Preset, ...] = (
         quant="fp8",
         context=262144,
         container=QWEN4_CONTAINER,
+        status=VERIFIED,
         no_thinking={"enable_thinking": False},
         notes="vLLM's recipe on one card: MTP k=3 with an NVFP4 draft lm_head, NVFP4 KV cache, "
-              "262K context (native 1M). The n-gram table stays in host RAM (~20.5 GB).",
+              "262K context (native 1M). The n-gram table stays in host RAM (~20.5 GB). Verified "
+              "on one RTX PRO 6000 WS (2026-12-30): 5/5 answer checks, 2259 tok/s at 32 concurrent "
+              "(76 tok/s per request), 301 tok/s one stream at 1k in / 8k out.",
         sources=_QWEN4_SOURCES,
         args=("--max-num-seqs", "32", *_QWEN4),
     ),
